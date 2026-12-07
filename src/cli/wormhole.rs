@@ -5899,3 +5899,76 @@ mod tests {
 		}
 	}
 }
+
+/// Regression test (security review): parsing a spend secret from hex must
+/// never free heap memory that still contains the secret.
+///
+/// Mirroring `heap_zeroization.rs` in qp-zk-circuits, a global allocator
+/// scans every freed block for the raw 32 secret bytes at `dealloc` time (the
+/// block is still valid inside the hook).
+///
+/// The scanner only reacts to blocks containing the distinctive pattern, so
+/// unrelated tests running in the same binary cannot trip it.
+#[cfg(test)]
+mod heap_zeroization_tests {
+	use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+	use std::alloc::{GlobalAlloc, Layout, System};
+
+	use super::parse_secret_hex;
+
+	/// Distinctive 32-byte pattern no other test produces.
+	const SECRET_PATTERN: [u8; 32] = *b"quantus-cli-wormhole-zeroize-pt!";
+
+	static SCANNING: AtomicBool = AtomicBool::new(false);
+	static LEAKED_BLOCK_SIZE: AtomicUsize = AtomicUsize::new(0);
+
+	fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+		haystack.windows(needle.len()).any(|w| w == needle)
+	}
+
+	struct SecretScanningAllocator;
+
+	unsafe impl GlobalAlloc for SecretScanningAllocator {
+		unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+			unsafe { System.alloc(layout) }
+		}
+
+		unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+			if SCANNING.load(Ordering::SeqCst) && layout.size() >= SECRET_PATTERN.len() {
+				let block = unsafe { core::slice::from_raw_parts(ptr, layout.size()) };
+				if contains(block, &SECRET_PATTERN) {
+					LEAKED_BLOCK_SIZE.store(layout.size(), Ordering::SeqCst);
+				}
+			}
+			unsafe { System.dealloc(ptr, layout) }
+		}
+	}
+
+	#[global_allocator]
+	static ALLOCATOR: SecretScanningAllocator = SecretScanningAllocator;
+
+	#[test]
+	fn parse_secret_hex_never_frees_heap_memory_containing_the_secret() {
+		// `parse_secret_hex` decodes into a stack buffer (`hex::decode` would
+		// free a Vec holding the credential unscrubbed), on error paths too.
+		let secret_hex = hex::encode(SECRET_PATTERN);
+		let mut bad_digit = hex::encode(&SECRET_PATTERN[..31]);
+		bad_digit.push_str("zz");
+
+		LEAKED_BLOCK_SIZE.store(0, Ordering::SeqCst);
+		SCANNING.store(true, Ordering::SeqCst);
+		let parsed = parse_secret_hex(&secret_hex).expect("valid secret hex");
+		core::hint::black_box(parsed);
+		assert!(parse_secret_hex(&bad_digit).is_err());
+		assert!(parse_secret_hex(&secret_hex[..62]).is_err());
+		assert!(parse_secret_hex(&secret_hex[..63]).is_err());
+		SCANNING.store(false, Ordering::SeqCst);
+
+		let leaked = LEAKED_BLOCK_SIZE.load(Ordering::SeqCst);
+		assert_eq!(
+			leaked, 0,
+			"a heap block of {leaked} bytes still containing the spend secret was freed \
+			 unscrubbed; check parse_secret_hex in cli/wormhole.rs"
+		);
+	}
+}
