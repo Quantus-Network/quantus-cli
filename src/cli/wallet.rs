@@ -573,9 +573,8 @@ async fn report_import_history(node_url: &str, address: &str) {
 			.dimmed()
 	);
 	log_print!(
-		"   Re-run with {} to compare every derivation, or {} to find older testnet addresses.",
-		"quantus wallet import --scan".bright_green(),
-		"quantus airdrop check".bright_green()
+		"   Re-run with {} to compare every derivation.",
+		"quantus wallet import --scan".bright_green()
 	);
 }
 

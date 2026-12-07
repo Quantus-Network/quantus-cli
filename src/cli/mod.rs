@@ -3,7 +3,6 @@ use clap::Subcommand;
 use colored::Colorize;
 
 pub mod address_format;
-pub mod airdrop;
 pub mod batch;
 pub mod block;
 pub mod cold_signing;
@@ -310,10 +309,6 @@ pub enum Commands {
 	#[command(subcommand)]
 	Wormhole(wormhole::WormholeCommands),
 
-	/// Claim testnet airdrop rewards
-	#[command(subcommand)]
-	Airdrop(airdrop::AirdropCommands),
-
 	/// Send random amounts to multiple addresses (total is distributed randomly)
 	Multisend {
 		/// Wallet name to send from
@@ -577,8 +572,6 @@ async fn run_command(
 		Commands::Block(block_cmd) => block::handle_block_command(block_cmd, node_url).await,
 		Commands::Wormhole(wormhole_cmd) =>
 			wormhole::handle_wormhole_command(wormhole_cmd, node_url, execution_mode).await,
-		Commands::Airdrop(airdrop_cmd) =>
-			airdrop::handle_airdrop_command(airdrop_cmd, node_url, execution_mode).await,
 		Commands::Multisend {
 			from,
 			addresses_file,
