@@ -39,14 +39,17 @@ use sp_runtime::traits::IdentifyAccount;
 
 /// Dilithium / ML-DSA signature scheme used by a wallet.
 ///
-/// CLI create/import defaults to [`Self::MlDsa65`]. Missing `scheme` when
-/// deserializing older encrypted wallets defaults to [`Self::MlDsa87`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+/// The default, [`Self::MlDsa87`], is what quantus-node and the Quantus wallets
+/// derive, so a phrase lands on the same address everywhere. CLI v2.0–v2.3
+/// defaulted to [`Self::MlDsa65`]. Missing `scheme` when deserializing older
+/// encrypted wallets means [`Self::MlDsa87`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ValueEnum)]
 pub enum DilithiumScheme {
 	/// Clap's kebab-case would emit `ml-dsa65` (no hyphen before digits); name it explicitly.
 	#[value(name = "ml-dsa-65")]
 	#[serde(rename = "ml-dsa-65", alias = "ml-dsa65")]
 	MlDsa65,
+	#[default]
 	#[value(name = "ml-dsa-87")]
 	#[serde(rename = "ml-dsa-87", alias = "ml-dsa87")]
 	MlDsa87,
