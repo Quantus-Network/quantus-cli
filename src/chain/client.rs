@@ -57,17 +57,22 @@ pub struct QuantusClient {
 }
 
 impl QuantusClient {
-	/// Return a URL suitable for logs and user-facing diagnostics by removing credentials.
-	fn sanitize_url_for_diagnostics(url: &str) -> String {
-		let Some(scheme_end) = url.find("://") else {
-			return url.to_string();
-		};
-
+	/// Return `(authority_start, authority_end)` for a `scheme://authority...` URL.
+	fn authority_span(url: &str) -> Option<(usize, usize)> {
+		let scheme_end = url.find("://")?;
 		let authority_start = scheme_end + 3;
 		let authority_end = url[authority_start..]
 			.find(['/', '?', '#'])
 			.map(|offset| authority_start + offset)
 			.unwrap_or(url.len());
+		Some((authority_start, authority_end))
+	}
+
+	/// Return a URL suitable for logs and user-facing diagnostics by removing credentials.
+	fn sanitize_url_for_diagnostics(url: &str) -> String {
+		let Some((authority_start, authority_end)) = Self::authority_span(url) else {
+			return url.to_string();
+		};
 		let authority = &url[authority_start..authority_end];
 
 		if let Some(userinfo_end) = authority.rfind('@') {
@@ -80,6 +85,27 @@ impl QuantusClient {
 		} else {
 			url.to_string()
 		}
+	}
+
+	/// True when the URL's host is a loopback address (`localhost`, `127.0.0.0/8`, or `[::1]`).
+	fn is_loopback_host(url: &str) -> bool {
+		let Some((start, end)) = Self::authority_span(url) else {
+			return false;
+		};
+		let authority = &url[start..end];
+		let host_port = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+
+		if let Some(rest) = host_port.strip_prefix('[') {
+			let Some((ipv6, after)) = rest.split_once(']') else {
+				return false;
+			};
+			return (after.is_empty() || after.starts_with(':')) &&
+				ipv6.parse::<std::net::Ipv6Addr>().is_ok_and(|ip| ip.is_loopback());
+		}
+
+		let host = host_port.split_once(':').map_or(host_port, |(h, _)| h);
+		host.eq_ignore_ascii_case("localhost") ||
+			host.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_loopback())
 	}
 
 	/// Create a new QuantusClient by connecting to the specified node URL
@@ -105,6 +131,13 @@ impl QuantusClient {
 			return Err(QuantusError::NetworkError(format!(
                 "Invalid WebSocket URL: '{display_node_url}'. URL must start with 'ws://' (unsecured) or 'wss://' (secured)"
             )));
+		}
+
+		if node_url.starts_with("ws://") && !Self::is_loopback_host(node_url) {
+			crate::log_status!(
+				"⚠️  Connecting to non-loopback node over unencrypted ws:// ({display_node_url}). \
+				 Use wss:// for remote nodes to protect against on-path tampering."
+			);
 		}
 
 		// Create WS client with custom timeouts
@@ -147,14 +180,16 @@ impl QuantusClient {
 		let best = best_block_hash(&ws_client).await?;
 		let (version_json, runtime_version) = fetch_runtime_version(&ws_client, Some(best)).await?;
 
+		let with_node_url = |e| match e {
+			QuantusError::NetworkError(msg) =>
+				QuantusError::NetworkError(format!("{msg} (from {display_node_url})")),
+			other => other,
+		};
+
 		// Reject non-Quantus / older-unsupported runtimes before encode/sign. Newer-than-table
 		// Quantus specs are allowed with a warning (see validate_runtime_identity).
 		if enforce_runtime_identity {
-			crate::config::validate_runtime_version_value(&version_json).map_err(|e| match e {
-				QuantusError::NetworkError(msg) =>
-					QuantusError::NetworkError(format!("{msg} (from {display_node_url})")),
-				other => other,
-			})?;
+			crate::config::validate_runtime_version_value(&version_json).map_err(with_node_url)?;
 		}
 
 		log_verbose!(
@@ -165,6 +200,14 @@ impl QuantusClient {
 		);
 		let genesis_hash = backend.genesis_hash().await?;
 		let metadata = fetch_metadata_at(&backend, best).await?;
+		if enforce_runtime_identity {
+			crate::chain::metadata_validation::validate_live_metadata(
+				&metadata,
+				crate::chain::bundled_metadata(),
+				runtime_version.transaction_version,
+			)
+			.map_err(with_node_url)?;
+		}
 		let client =
 			OnlineClient::from_backend_with(genesis_hash, runtime_version, metadata, backend)?;
 
@@ -557,10 +600,17 @@ pub(crate) mod test_support {
 	/// `QuantusClient::new` needs, but never responds to `state_getStorage`: a node that
 	/// connects fine and then stops answering.
 	pub(crate) async fn mock_node(stall_storage: bool) -> MockNode {
+		mock_node_with_metadata(stall_storage, crate::chain::BUNDLED_METADATA_BYTES.to_vec()).await
+	}
+
+	pub(crate) async fn mock_node_with_metadata(
+		stall_storage: bool,
+		metadata_bytes: Vec<u8>,
+	) -> MockNode {
 		let metadata_requests = Arc::new(Mutex::new(Vec::new()));
 		let server = Server::builder().build("127.0.0.1:0").await.expect("bind mock node");
 		let url = format!("ws://{}", server.local_addr().expect("mock node address"));
-		let mut module = RpcModule::new(metadata_requests.clone());
+		let mut module = RpcModule::new((metadata_requests.clone(), Arc::new(metadata_bytes)));
 		if stall_storage {
 			module
 				.register_async_method("state_getStorage", |_, _, _| async {
@@ -609,22 +659,24 @@ pub(crate) mod test_support {
 			})
 			.expect("register");
 		module
-			.register_method("state_call", |params, requests: &Arc<Mutex<Vec<H256>>>, _| {
-				let mut params = params.sequence();
-				let function: String = params.next()?;
-				let _encoded_args: String = params.next()?;
-				let at: Option<H256> = params.optional_next()?;
-				assert_eq!(function, "Metadata_metadata_at_version");
-				requests
-					.lock()
-					.expect("lock")
-					.push(at.expect("metadata request must name a block"));
-				let metadata: &[u8] = include_bytes!("../quantus_metadata.scale");
-				Ok::<_, ErrorObjectOwned>(format!(
-					"0x{}",
-					hex::encode(Some(metadata.to_vec()).encode())
-				))
-			})
+			.register_method(
+				"state_call",
+				|params, (requests, metadata): &(Arc<Mutex<Vec<H256>>>, Arc<Vec<u8>>), _| {
+					let mut params = params.sequence();
+					let function: String = params.next()?;
+					let _encoded_args: String = params.next()?;
+					let at: Option<H256> = params.optional_next()?;
+					assert_eq!(function, "Metadata_metadata_at_version");
+					requests
+						.lock()
+						.expect("lock")
+						.push(at.expect("metadata request must name a block"));
+					Ok::<_, ErrorObjectOwned>(format!(
+						"0x{}",
+						hex::encode(Some(metadata.as_ref().clone()).encode())
+					))
+				},
+			)
 			.expect("register");
 		MockNode { url, metadata_requests, _handle: server.start(module) }
 	}
@@ -736,5 +788,41 @@ mod tests {
 		assert_eq!(QuantusClient::interpret_account_nonce(None), (0, false));
 		assert_eq!(QuantusClient::interpret_account_nonce(Some(0)), (0, true));
 		assert_eq!(QuantusClient::interpret_account_nonce(Some(7)), (7, true));
+	}
+
+	#[test]
+	fn is_loopback_host_classifies_loopback_and_remote_urls() {
+		assert!(QuantusClient::is_loopback_host("ws://127.0.0.1:9944"));
+		assert!(QuantusClient::is_loopback_host("ws://127.1.2.3:9944/ws"));
+		assert!(QuantusClient::is_loopback_host("ws://localhost:9944"));
+		assert!(QuantusClient::is_loopback_host("ws://LOCALHOST"));
+		assert!(QuantusClient::is_loopback_host("ws://[::1]:9944"));
+		assert!(QuantusClient::is_loopback_host("ws://user:pass@127.0.0.1:9944"));
+
+		assert!(!QuantusClient::is_loopback_host("ws://127.0.0.1.evil.com:9944"));
+		assert!(!QuantusClient::is_loopback_host("ws://localhost.evil.com:9944"));
+		assert!(!QuantusClient::is_loopback_host("ws://10.0.0.5:9944"));
+		assert!(!QuantusClient::is_loopback_host("ws://rpc.example.com:9944"));
+		assert!(!QuantusClient::is_loopback_host("ws://[2001:db8::1]:9944"));
+	}
+
+	#[tokio::test]
+	async fn connect_rejects_rpc_with_tampered_metadata_indices() {
+		let (tampered_bytes, _) = crate::chain::metadata_validation::tests::swap_pallet_indices(
+			"Balances",
+			"ReversibleTransfers",
+		);
+
+		let node = test_support::mock_node_with_metadata(false, tampered_bytes).await;
+		let err = match QuantusClient::new(&node.url).await {
+			Ok(_) => panic!("tampered metadata must be rejected"),
+			Err(e) => e.to_string(),
+		};
+		assert!(err.contains("RPC metadata mismatch"), "{err}");
+
+		// Diagnostic clients must still be able to inspect broken/mismatched nodes.
+		QuantusClient::new_without_runtime_check(&node.url)
+			.await
+			.expect("diagnostic connection must bypass metadata gate");
 	}
 }

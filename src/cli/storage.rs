@@ -928,28 +928,22 @@ fn encode_storage_key(key_value: &str, key_type: &str) -> crate::error::Result<V
 mod tests {
 	use super::*;
 
-	fn test_metadata() -> subxt::Metadata {
-		use codec::Decode;
-		let bytes: &[u8] = include_bytes!("../quantus_metadata.scale");
-		subxt::Metadata::decode(&mut &bytes[..]).expect("valid checked-in metadata")
-	}
-
 	#[test]
 	fn storage_map_key_matches_codegen_for_system_account() {
 		use codec::Encode;
-		let md = test_metadata();
+		let md = crate::chain::bundled_metadata();
 		let account = subxt::ext::subxt_core::utils::AccountId32([7u8; 32]);
 		let address = crate::chain::quantus_subxt::api::storage().system().account(account.clone());
-		let expected = subxt::ext::subxt_core::storage::get_address_bytes(&address, &md).unwrap();
+		let expected = subxt::ext::subxt_core::storage::get_address_bytes(&address, md).unwrap();
 
-		let key = storage_map_key(&md, "System", "Account", &account.encode()).unwrap();
+		let key = storage_map_key(md, "System", "Account", &account.encode()).unwrap();
 		assert_eq!(hex::encode(key), hex::encode(expected));
 	}
 
 	#[test]
 	fn storage_map_key_rejects_plain_storage_value() {
-		let md = test_metadata();
-		let err = storage_map_key(&md, "System", "Number", &[0u8; 4]).unwrap_err().to_string();
+		let md = crate::chain::bundled_metadata();
+		let err = storage_map_key(md, "System", "Number", &[0u8; 4]).unwrap_err().to_string();
 		assert!(err.contains("plain storage value"), "{err}");
 	}
 
