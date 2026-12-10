@@ -79,7 +79,7 @@ pub fn default_derivation_path(scheme: DilithiumScheme) -> &'static str {
 /// One scheme/path combination a recovery phrase can be imported under.
 ///
 /// The CLI's import defaults have changed between releases (ML-DSA-87 at
-/// `…/0'` before v2.0, ML-DSA-65 at `…/1'` since), so a single phrase maps to
+/// `…/0'`, except ML-DSA-65 at `…/1'` in v2.0–v2.3), so a single phrase maps to
 /// several distinct addresses. `recovery_candidates` enumerates them so a user
 /// can find the one that holds their funds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,8 +112,8 @@ pub fn recovery_candidates(mnemonic: &str) -> Result<Vec<RecoveryCandidate>> {
 	let mut candidates = Vec::with_capacity(4);
 
 	for (scheme, note) in [
-		(DilithiumScheme::MlDsa65, "current default"),
-		(DilithiumScheme::MlDsa87, "default before CLI v2.0"),
+		(DilithiumScheme::MlDsa87, "current default, also quantus-node and the Quantus wallets"),
+		(DilithiumScheme::MlDsa65, "default in CLI v2.0–v2.3"),
 	] {
 		let path = default_derivation_path(scheme);
 		let keypair = derive_keypair_from_mnemonic(mnemonic, path, scheme)
@@ -188,19 +188,19 @@ impl WalletManager {
 		Ok(Self { wallets_dir })
 	}
 
-	/// Create a new wallet (default scheme: ML-DSA-65).
+	/// Create a new wallet (default scheme).
 	#[allow(dead_code)] // SDK/examples convenience; CLI passes an explicit `--scheme`
 	pub async fn create_wallet(&self, name: &str, password: Option<&str>) -> Result<WalletInfo> {
 		self.create_wallet_with_scheme(
 			name,
 			password,
-			default_derivation_path(DilithiumScheme::MlDsa65),
-			DilithiumScheme::MlDsa65,
+			default_derivation_path(DilithiumScheme::default()),
+			DilithiumScheme::default(),
 		)
 		.await
 	}
 
-	/// Create a new wallet with custom derivation path (default scheme: ML-DSA-65).
+	/// Create a new wallet with custom derivation path (default scheme).
 	#[allow(dead_code)] // SDK/examples convenience; CLI passes an explicit `--scheme`
 	pub async fn create_wallet_with_derivation_path(
 		&self,
@@ -208,7 +208,7 @@ impl WalletManager {
 		password: Option<&str>,
 		derivation_path: &str,
 	) -> Result<WalletInfo> {
-		self.create_wallet_with_scheme(name, password, derivation_path, DilithiumScheme::MlDsa65)
+		self.create_wallet_with_scheme(name, password, derivation_path, DilithiumScheme::default())
 			.await
 	}
 
@@ -516,7 +516,7 @@ impl WalletManager {
 		Ok(wallets)
 	}
 
-	/// Import wallet from mnemonic phrase (default scheme: ML-DSA-65).
+	/// Import wallet from mnemonic phrase (default scheme).
 	#[allow(dead_code)] // SDK/examples convenience; CLI passes an explicit `--scheme`
 	pub async fn import_wallet(
 		&self,
@@ -528,20 +528,20 @@ impl WalletManager {
 			name,
 			mnemonic,
 			password,
-			default_derivation_path(DilithiumScheme::MlDsa65),
-			DilithiumScheme::MlDsa65,
+			default_derivation_path(DilithiumScheme::default()),
+			DilithiumScheme::default(),
 		)
 		.await
 	}
 
-	/// Create wallet from mnemonic without derivation (master seed; default ML-DSA-65).
+	/// Create wallet from mnemonic without derivation (master seed; default scheme).
 	#[allow(dead_code)] // SDK/examples convenience; CLI passes an explicit `--scheme`
 	pub async fn create_wallet_no_derivation(
 		&self,
 		name: &str,
 		password: Option<&str>,
 	) -> Result<WalletInfo> {
-		self.create_wallet_no_derivation_with_scheme(name, password, DilithiumScheme::MlDsa65)
+		self.create_wallet_no_derivation_with_scheme(name, password, DilithiumScheme::default())
 			.await
 	}
 
@@ -596,7 +596,7 @@ impl WalletManager {
 		})
 	}
 
-	/// Import wallet from mnemonic without derivation (default scheme: ML-DSA-65).
+	/// Import wallet from mnemonic without derivation (default scheme).
 	#[allow(dead_code)] // SDK/examples convenience; CLI passes an explicit `--scheme`
 	pub async fn import_wallet_no_derivation(
 		&self,
@@ -608,7 +608,7 @@ impl WalletManager {
 			name,
 			mnemonic,
 			password,
-			DilithiumScheme::MlDsa65,
+			DilithiumScheme::default(),
 		)
 		.await
 	}
@@ -662,7 +662,7 @@ impl WalletManager {
 		})
 	}
 
-	/// Import wallet from mnemonic with custom derivation path (default ML-DSA-65).
+	/// Import wallet from mnemonic with custom derivation path (default scheme).
 	#[allow(dead_code)] // SDK/examples convenience; CLI passes an explicit `--scheme`
 	pub async fn import_wallet_with_derivation_path(
 		&self,
@@ -676,7 +676,7 @@ impl WalletManager {
 			mnemonic,
 			password,
 			derivation_path,
-			DilithiumScheme::MlDsa65,
+			DilithiumScheme::default(),
 		)
 		.await
 	}
@@ -751,7 +751,7 @@ impl WalletManager {
 		}
 	}
 
-	/// Create wallet from 32-byte seed (default scheme: ML-DSA-65).
+	/// Create wallet from 32-byte seed (default scheme).
 	#[allow(dead_code)] // SDK/examples convenience; CLI passes an explicit `--scheme`
 	pub async fn create_wallet_from_seed(
 		&self,
@@ -759,7 +759,7 @@ impl WalletManager {
 		seed: &str,
 		password: Option<&str>,
 	) -> Result<WalletInfo> {
-		self.create_wallet_from_seed_with_scheme(name, seed, password, DilithiumScheme::MlDsa65)
+		self.create_wallet_from_seed_with_scheme(name, seed, password, DilithiumScheme::default())
 			.await
 	}
 
@@ -1124,7 +1124,7 @@ mod tests {
 		// Verify wallet info
 		assert_eq!(wallet_info.name, "test-wallet");
 		assert!(wallet_info.address.starts_with("qz")); // SS58 addresses start with 5
-		assert_eq!(wallet_info.key_type, "Dilithium ML-DSA-65");
+		assert_eq!(wallet_info.key_type, "Dilithium ML-DSA-87");
 		assert!(wallet_info.created_at <= chrono::Utc::now());
 	}
 
@@ -1420,7 +1420,7 @@ mod tests {
 		// Verify wallet info
 		assert_eq!(imported_wallet.name, "imported-test-wallet");
 		assert!(imported_wallet.address.starts_with("qz"));
-		assert_eq!(imported_wallet.key_type, "Dilithium ML-DSA-65");
+		assert_eq!(imported_wallet.key_type, "Dilithium ML-DSA-87");
 
 		// Import the same mnemonic again should create the same address
 		let imported_wallet2 = wallet_manager
@@ -1514,6 +1514,16 @@ mod tests {
 			imported_wallet_no_derive.address, expected_address_no_derive,
 			"no-derivation address is wrong"
 		);
+
+		// A plain import must land where quantus-node and the Quantus wallets do.
+		let default_import = wallet_manager
+			.import_wallet("default-import", test_mnemonic, None)
+			.await
+			.expect("Failed to import wallet");
+		assert_eq!(
+			default_import.address, expected_address_hd_0,
+			"default import address is wrong"
+		);
 	}
 
 	#[tokio::test]
@@ -1524,11 +1534,16 @@ mod tests {
 
 		let candidates = recovery_candidates(mnemonic).expect("candidates");
 		assert_eq!(candidates.len(), 4);
-		assert_eq!(candidates[0].scheme, DilithiumScheme::MlDsa65);
+		assert_eq!(candidates[0].scheme, DilithiumScheme::default());
 		assert_eq!(
 			candidates[0].derivation_path.as_deref(),
-			Some(DEFAULT_DERIVATION_PATH_ML_DSA_65),
+			Some(default_derivation_path(DilithiumScheme::default())),
 			"current default must be offered first"
+		);
+		assert!(
+			candidates.iter().any(|c| c.scheme == DilithiumScheme::MlDsa65 &&
+				c.derivation_path.as_deref() == Some(DEFAULT_DERIVATION_PATH_ML_DSA_65)),
+			"CLI v2.0–v2.3 default must be a candidate"
 		);
 
 		// Pinned ML-DSA-87 vectors from `test_known_values`.
@@ -1538,7 +1553,7 @@ mod tests {
 				c.scheme == DilithiumScheme::MlDsa87 &&
 					c.derivation_path.as_deref() == Some(DEFAULT_DERIVATION_PATH)
 			})
-			.expect("pre-v2.0 default must be a candidate");
+			.expect("ML-DSA-87 default must be a candidate");
 		assert_eq!(hd_87.address, "qzm5QCox8Dp5A3oSXZZYHD8YoYgPz7enykZb6RPUropdCyN5h");
 		let master_87 = candidates
 			.iter()
@@ -1696,7 +1711,7 @@ mod tests {
 					assert_eq!(wallet.address, wallet_1.address);
 				},
 				"wallet-2" => {
-					assert_eq!(wallet.key_type, "Dilithium ML-DSA-65");
+					assert_eq!(wallet.key_type, "Dilithium ML-DSA-87");
 					assert!(wallet.address.starts_with("qz"));
 				},
 				"imported-wallet" => {

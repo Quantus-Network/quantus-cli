@@ -47,8 +47,9 @@ pub enum WalletCommands {
 		#[arg(long)]
 		no_derivation: bool,
 
-		/// Dilithium signature scheme (default: ml-dsa-65; CLI v1.x defaulted to ml-dsa-87)
-		#[arg(long, value_enum, default_value_t = DilithiumScheme::MlDsa65)]
+		/// Dilithium signature scheme, as in quantus-node and the Quantus wallets
+		/// (CLI v2.0–v2.3 defaulted to ml-dsa-65)
+		#[arg(long, value_enum, default_value_t = DilithiumScheme::default())]
 		scheme: DilithiumScheme,
 	},
 
@@ -115,9 +116,9 @@ pub enum WalletCommands {
 		#[arg(long)]
 		no_derivation: bool,
 
-		/// Dilithium signature scheme. Wallets created with CLI v1.x defaulted to
-		/// ml-dsa-87 (HD path …/0'); if an import lands on an empty address, use --scan
-		#[arg(long, value_enum, default_value_t = DilithiumScheme::MlDsa65)]
+		/// Dilithium signature scheme. Wallets created with CLI v2.0–v2.3 defaulted to
+		/// ml-dsa-65 (HD path …/1'); if an import lands on an empty address, use --scan
+		#[arg(long, value_enum, default_value_t = DilithiumScheme::default())]
 		scheme: DilithiumScheme,
 
 		/// Show every address this phrase maps to under past and current CLI defaults
@@ -166,8 +167,8 @@ pub enum WalletCommands {
 		#[arg(long)]
 		allow_empty_password: bool,
 
-		/// Dilithium signature scheme (default: ml-dsa-65)
-		#[arg(long, value_enum, default_value_t = DilithiumScheme::MlDsa65)]
+		/// Dilithium signature scheme
+		#[arg(long, value_enum, default_value_t = DilithiumScheme::default())]
 		scheme: DilithiumScheme,
 	},
 
@@ -568,7 +569,7 @@ async fn report_import_history(node_url: &str, address: &str) {
 	log_print!(
 		"{}",
 		"   If you are recovering an existing wallet, the funds may be under a different \
-		 derivation: wallets created with CLI v1.x used --scheme ml-dsa-87 (HD path …/0'), and \
+		 derivation: wallets created with CLI v2.0–v2.3 used --scheme ml-dsa-65 (HD path …/1'), and \
 		 some tools use --no-derivation."
 			.dimmed()
 	);
@@ -1584,7 +1585,7 @@ mod tests {
 			mnemonic_file,
 			derivation_path: None,
 			no_derivation: false,
-			scheme: DilithiumScheme::MlDsa65,
+			scheme: DilithiumScheme::default(),
 			scan: false,
 			offline: false,
 		}
@@ -1705,7 +1706,7 @@ mod tests {
 		);
 		let manager = WalletManager::new().expect("wallet manager");
 		let imported = manager.load_wallet("stalled", "").expect("wallet written");
-		assert_eq!(imported.keypair.scheme, DilithiumScheme::MlDsa65);
+		assert_eq!(imported.keypair.scheme, DilithiumScheme::MlDsa87);
 	}
 
 	#[test]
@@ -1770,5 +1771,22 @@ mod tests {
 			"--allow-empty-password",
 		]);
 		assert!(legacy.is_err(), "unhyphenated ml-dsa87 must not parse");
+	}
+
+	#[test]
+	fn wallet_commands_default_to_ml_dsa_87() {
+		for sub in ["create", "import", "from-seed"] {
+			let parsed = TestCli::try_parse_from(["quantus", "wallet", sub, "--name", "poc"])
+				.unwrap_or_else(|e| panic!("wallet {sub} must parse: {e}"));
+			let scheme = match parsed.command {
+				crate::cli::Commands::Wallet(
+					WalletCommands::Create { scheme, .. } |
+					WalletCommands::Import { scheme, .. } |
+					WalletCommands::FromSeed { scheme, .. },
+				) => scheme,
+				other => panic!("expected a wallet command, got {other:?}"),
+			};
+			assert_eq!(scheme, DilithiumScheme::MlDsa87, "wallet {sub}");
+		}
 	}
 }

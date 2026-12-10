@@ -568,14 +568,14 @@ quantus developer create-test-wallets
 ### Wallet Management
 
 ```bash
-# Create a new quantum-safe wallet (default scheme: ml-dsa-65, HD path …/1')
+# Create a new quantum-safe wallet (default scheme: ml-dsa-87, HD path …/0')
 quantus wallet create --name my_wallet
 
-# ML-DSA-87 (HD path defaults to …/0' when --derivation-path is omitted)
-quantus wallet create --name my_wallet_87 --scheme ml-dsa-87
+# ML-DSA-65 (HD path defaults to …/1' when --derivation-path is omitted). NEAR needs this scheme.
+quantus wallet create --name my_wallet_65 --scheme ml-dsa-65
 
 # Create with an explicit derivation path
-quantus wallet create --name my_wallet --derivation-path "m/44'/189189'/0'/0'/1'"
+quantus wallet create --name my_wallet --derivation-path "m/44'/189189'/1'/0'/0'"
 
 # Import from mnemonic (phrase is read from a hidden prompt — never pass it on the CLI)
 quantus wallet import --name recovered_wallet
@@ -583,8 +583,8 @@ quantus wallet import --name recovered_wallet
 # Import from a mnemonic file (owner-only on Unix, chmod 600; never pass the phrase on argv)
 quantus wallet import --name recovered_wallet --mnemonic-file ./mnemonic.txt
 
-# Import as ML-DSA-87 (same secure prompt)
-quantus wallet import --name recovered_87 --scheme ml-dsa-87
+# Import as ML-DSA-65, the CLI v2.0–v2.3 default (same secure prompt)
+quantus wallet import --name recovered_65 --scheme ml-dsa-65
 
 # Recovering an existing wallet? Show every address the phrase maps to and pick one
 quantus wallet import --name recovered_wallet --scan
@@ -612,8 +612,8 @@ and derivation path, and the CLI's defaults have changed:
 
 | Created with | Scheme | HD path |
 |---|---|---|
-| CLI v2.0 and later (current default) | ML-DSA-65 | `m/44'/189189'/0'/0'/1'` |
-| CLI v1.x | ML-DSA-87 | `m/44'/189189'/0'/0'/0'` |
+| Current default, CLI v1.x, `quantus-node key quantus`, Quantus wallets | ML-DSA-87 | `m/44'/189189'/0'/0'/0'` |
+| CLI v2.0 to v2.3 | ML-DSA-65 | `m/44'/189189'/0'/0'/1'` |
 | `--no-derivation` (either scheme) | — | master seed |
 
 A plain `wallet import` uses the current default, so a phrase from an older
@@ -1322,7 +1322,7 @@ For more details, see `quantus multisig --help` and explore subcommands with `--
 ## 🏗️ Architecture
 
 ### Quantum-Safe Cryptography
-- **Dilithium (ML-DSA)**: Post-quantum digital signatures — default **ML-DSA-65** (`--scheme ml-dsa-65`), with **ML-DSA-87** available (`--scheme ml-dsa-87`). Each scheme has its own default HD path (`…/1'` vs `…/0'`) so the same mnemonic does not collide across schemes.
+- **Dilithium (ML-DSA)**: Post-quantum digital signatures — default **ML-DSA-87** (`--scheme ml-dsa-87`), the same as quantus-node and the Quantus wallets, with **ML-DSA-65** available (`--scheme ml-dsa-65`). Each scheme has its own default HD path (`…/0'` vs `…/1'`) so the same mnemonic does not collide across schemes.
 - **Secure Storage**: AES-256-GCM + Argon2 encryption for wallet files
 - **Future-Proof**: Ready for ML-KEM key encapsulation
 
