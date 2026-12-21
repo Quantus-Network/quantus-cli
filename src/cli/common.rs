@@ -578,7 +578,7 @@ where
 	// Create custom params with fresh nonce and optional tip
 	use subxt::config::DefaultExtrinsicParamsBuilder;
 	let mut params_builder = DefaultExtrinsicParamsBuilder::new()
-		.mortal(256) // Value higher than our finalization - TODO: should come from config
+		.mortal(crate::cli::cold_signing::MORTALITY_BLOCKS)
 		.nonce(nonce);
 
 	if let Some(tip_amount) = tip {
@@ -778,7 +778,7 @@ where
 	// Create custom params with manual nonce and optional tip
 	use subxt::config::DefaultExtrinsicParamsBuilder;
 	let mut params_builder = DefaultExtrinsicParamsBuilder::new()
-		.mortal(256) // Value higher than our finalization - TODO: should come from config
+		.mortal(crate::cli::cold_signing::MORTALITY_BLOCKS)
 		.nonce(nonce.into());
 
 	if let Some(tip_amount) = tip {
