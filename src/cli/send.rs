@@ -332,7 +332,8 @@ where
 	})?;
 
 	use subxt::config::DefaultExtrinsicParamsBuilder;
-	let mut params_builder = DefaultExtrinsicParamsBuilder::new().mortal(256);
+	let mut params_builder =
+		DefaultExtrinsicParamsBuilder::new().mortal(crate::cli::cold_signing::MORTALITY_BLOCKS);
 	if let Some(tip_amount) = tip {
 		params_builder = params_builder.tip(tip_amount);
 	}

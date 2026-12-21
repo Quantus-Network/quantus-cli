@@ -174,11 +174,12 @@ impl ResponseError {
 	}
 }
 
-/// Capture nonce + best block once. `nonce_override` honors `--nonce`.
+/// Capture nonce from best head and mortality checkpoint from finalized head.
+/// `nonce_override` honors `--nonce`.
 ///
-/// Both come from the head even under `--finalized`: a [`MORTALITY_BLOCKS`] era anchored at
-/// the finalized block, ~100 behind, leaves the cold signer ~156 blocks to answer, and none
-/// at all once finality lags by 256.
+/// QPoW finality is deterministic (`MaxReorgDepth = 100`), so anchoring a
+/// [`MORTALITY_BLOCKS`] (256) era to the finalized block leaves ~156 live blocks
+/// (~31 minutes) while preventing PoW forks from invalidating the signature.
 pub async fn capture_tx_context(
 	client: &QuantusClient,
 	signer: &AccountId32,
@@ -189,7 +190,7 @@ pub async fn capture_tx_context(
 		Some(n) => n as u64,
 		None => client.get_account_nonce_from_best_block(signer).await?,
 	};
-	let block_hash = client.head_or_finalized(false).await?;
+	let block_hash = client.head_or_finalized(true).await?;
 	let block = client.client().blocks().at(block_hash).await?;
 	let block_number = block.header().number as u64;
 	Ok(TxContext { nonce, block_number, block_hash, tip })
@@ -741,24 +742,31 @@ mod tests {
 			.expect("valid keypair")
 	}
 
-	/// The mortality anchor is the head even under `--finalized`, like the nonce: anchored
-	/// ~100 blocks back the signer would have ~156 blocks to answer, and none once finality
-	/// lags by 256.
+	/// Mortality anchors to the finalized head regardless of `--finalized`, preventing
+	/// 1-block PoW forks from invalidating the signed payload.
 	#[tokio::test]
-	async fn tx_context_anchors_mortality_at_the_head_under_finalized() {
+	async fn tx_context_anchors_mortality_at_the_finalized_head() {
 		use crate::{
-			chain::client::test_support::{mock_node, HEAD},
+			chain::client::test_support::{mock_node, FINALIZED},
 			cli::common::ExecutionMode,
 		};
 
 		let node = mock_node(false).await;
 		let client = QuantusClient::new(&node.url).await.expect("connect");
-		let ctx = ExecutionMode { finalized: true, wait_for_transaction: false }
+
+		let ctx_default = ExecutionMode::default()
 			.scope(capture_tx_context(&client, &alice_account(), 0, Some(7)))
 			.await
-			.expect("context");
-		assert_eq!(ctx.block_hash, HEAD);
-		assert_eq!(ctx.nonce, 7);
+			.expect("context (default mode)");
+		assert_eq!(ctx_default.block_hash, FINALIZED);
+		assert_eq!(ctx_default.nonce, 7);
+
+		let ctx_finalized = ExecutionMode { finalized: true, wait_for_transaction: false }
+			.scope(capture_tx_context(&client, &alice_account(), 0, Some(7)))
+			.await
+			.expect("context (--finalized mode)");
+		assert_eq!(ctx_finalized.block_hash, FINALIZED);
+		assert_eq!(ctx_finalized.nonce, 7);
 	}
 
 	fn transfer_call() -> impl subxt::tx::Payload {
